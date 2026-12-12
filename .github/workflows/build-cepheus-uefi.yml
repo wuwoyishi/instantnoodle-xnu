@@ -109,6 +109,21 @@ jobs:
           ls -l out/payload.bin
           head -c 4 out/payload.bin; echo " <- 应为 XNUP"
 
+      - name: Fix boot.img load addresses to match Xiaomi ABL
+        run: |
+          python3 - <<'EOF'
+          p = 'mkxnuimg.py'
+          s = open(p).read()
+          old = "'--header_version', '1', '--board', 'HACKiOS', '-o', args.output"
+          new = ("'--header_version', '0', '--board', 'HACKiOS', '--base', '0', "
+                 "'--kernel_offset', '0x8000', '--ramdisk_offset', '0x1000000', "
+                 "'--tags_offset', '0x100', '--page_size', '0x1000', '-o', args.output")
+          assert old in s, "mkxnuimg.py 的 mkbootimg 调用没找到"
+          open(p, 'w').write(s.replace(old, new))
+          print("patched: kernel_addr -> 0x8000, page_size -> 0x1000, version -> 0")
+          EOF
+          grep -n "mkbootimg.py'" mkxnuimg.py | head -2
+
       - name: Pack boot.img (BootShim + UEFI, no payload)
         run: |
           export UEFI_TARGET=cepheus
