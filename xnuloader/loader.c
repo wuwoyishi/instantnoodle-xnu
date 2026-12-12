@@ -669,9 +669,33 @@ static const struct platform platform_instantnoodle = {
  * device adds its description here (common/new-device.sh writes a starting point, docs/PORTING.md says
  * where each value comes from); a display that matches none is QEMU's ramfb.
  */
+/*
+ * Xiaomi Mi 9 (cepheus), Qualcomm SM8150. 值来自 qaz6750/android_kernel_xiaomi_sm8150 的 dts：
+ *   intc: interrupt-controller@17a00000  compatible = "arm,gic-v3"
+ *         reg = <0x17a00000 0x10000>, <0x17a60000 0x100000>
+ *   cont_splash_region: reg = <0x0 0x9c000000 0x0 0x2400000>
+ *   CPU 0-3 = Kryo485 Silver（1.78GHz，小核）；4-6 Gold；7 Prime
+ *
+ * fb_base 必须与这台机的 UEFI GOP 报告的地址一致，否则 platforms[] 匹配不上、落到
+ * platform_qemu_virt。第一次 boot 时看打印的 "display W x H at XXXX" 校正这个值。
+ * store = NULL：RAM-only，不认领任何分区，任何写都不会落到闪存。
+ */
+static const struct platform platform_cepheus = {
+	.name = "cepheus", .io_base = 0x00400000, .io_size = 0x3FC00000,
+	.gic_dist = 0x17A00000, .gic_redist = 0x17A60000, .uart = 0, .psci_hvc = 0,
+	.log_other_cpu = 1,
+	.cores = 8, .core_shift = 8,
+	.small_cores = 0x0f,
+	.fb_base = 0x9C000000,
+	.store = NULL,
+	.board_args = NULL,
+	.no_android = 0,
+};
+
 static const struct platform *const platforms[] = {
 	&platform_redwood,
 	&platform_instantnoodle,
+	&platform_cepheus,
 };
 
 /* ------------------------------------------------------------------------ */
