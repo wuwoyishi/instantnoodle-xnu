@@ -98,11 +98,16 @@ jobs:
           export UEFI_TARGET=cepheus
           export UEFI_FD="$PWD/out/SILICIUM_UEFI.fd"
           export DTB="$PWD/Mu-Silicium/Resources/DTBs/cepheus.dtb"
-          export FD_BASE=0x9FD00000
-          export FD_SIZE=0x200000
+          # 来自 cepheus.fdf: FD_BASE=0x9fc00000 FD_SIZE=0x300000 FD_BLOCKS=0x300
+          # （redwood 是 0x9FD00000/0x200000，照抄会触发 mkxnuimg.py 的 assert）
+          export FD_BASE=0x9FC00000
+          export FD_SIZE=0x300000
           export PAYLOAD_BASE=0xF0000000
           ls -l "$UEFI_FD" "$DTB"
-          python3 mkxnuimg.py -o out/cepheus-uefi.img --mode RELEASE || tail -40 /dev/null
+          SIZE=$(stat -c%s "$UEFI_FD")
+          echo "UEFI FD = $SIZE bytes, FD_SIZE = $((FD_SIZE))"
+          test "$SIZE" -eq $((FD_SIZE)) || { echo "SIZE MISMATCH"; exit 1; }
+          python3 mkxnuimg.py -o out/cepheus-uefi.img --mode RELEASE
           ls -lh out/
 
       - name: Upload UEFI and boot.img
