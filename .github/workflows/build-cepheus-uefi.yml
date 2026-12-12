@@ -93,6 +93,22 @@ jobs:
           find Mu-Silicium/Build -name "SILICIUM_UEFI.fd" -exec cp {} out/ \; 2>/dev/null
           ls -lh out/ || echo "no fd"
 
+      - name: Build xnuloader
+        working-directory: xnuloader
+        run: |
+          export OUT=loader.efi
+          bash build.sh
+          ls -l loader.efi
+
+      - name: Make payload (USB-resident, loader self test)
+        run: |
+          python3 xnuloader/mkpayload.py -o out/payload.bin \
+            loader=xnuloader/loader.efi \
+            --usb --checkpoint 999 \
+            --cmdline "debug=0xc serial=3 cpus=8 keepsyms=1"
+          ls -l out/payload.bin
+          head -c 4 out/payload.bin; echo " <- 应为 XNUP"
+
       - name: Pack boot.img (BootShim + UEFI, no payload)
         run: |
           export UEFI_TARGET=cepheus
@@ -107,7 +123,7 @@ jobs:
           SIZE=$(stat -c%s "$UEFI_FD")
           echo "UEFI FD = $SIZE bytes, FD_SIZE = $((FD_SIZE))"
           test "$SIZE" -eq $((FD_SIZE)) || { echo "SIZE MISMATCH"; exit 1; }
-          python3 mkxnuimg.py -o out/cepheus-uefi.img --mode RELEASE
+          python3 mkxnuimg.py -p out/payload.bin -o out/cepheus-uefi.img --mode RELEASE
           ls -lh out/
 
       - name: Upload UEFI and boot.img
