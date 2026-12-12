@@ -93,7 +93,19 @@ jobs:
           find Mu-Silicium/Build -name "SILICIUM_UEFI.fd" -exec cp {} out/ \; 2>/dev/null
           ls -lh out/ || echo "no fd"
 
-      - name: Upload UEFI
+      - name: Pack boot.img (BootShim + UEFI, no payload)
+        run: |
+          export UEFI_TARGET=cepheus
+          export UEFI_FD="$PWD/out/SILICIUM_UEFI.fd"
+          export DTB="$PWD/Mu-Silicium/Resources/DTBs/cepheus.dtb"
+          export FD_BASE=0x9FD00000
+          export FD_SIZE=0x200000
+          export PAYLOAD_BASE=0xF0000000
+          ls -l "$UEFI_FD" "$DTB"
+          python3 mkxnuimg.py -o out/cepheus-uefi.img --mode RELEASE || tail -40 /dev/null
+          ls -lh out/
+
+      - name: Upload UEFI and boot.img
         uses: actions/upload-artifact@v4
         with:
           name: cepheus-uefi
