@@ -1,0 +1,82 @@
+name: build-cepheus-uefi
+
+# 为 Xiaomi Mi 9 (cepheus / SM8150) 编一个带 HackiOS BootShim 的 Mu-Silicium UEFI。
+# 产物：SILICIUM_UEFI.fd，可直接 fastboot boot（配合 mkxnuimg.py 打包成 boot.img）。
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'uefi/**'
+      - '.github/workflows/build-cepheus-uefi.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout port repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang llvm lld lld-14 nasm uuid-dev \
+            python3 python3-pip python3-venv \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            device-tree-compiler git ca-certificates
+          clang --version | head -1
+          aarch64-linux-gnu-gcc --version | head -1
+
+      - name: Fetch Mu-Silicium at pinned commit
+        run: |
+          SHA=$(cat uefi/BASE)
+          echo "BASE=$SHA"
+          git init Mu-Silicium
+          cd Mu-Silicium
+          git remote add origin https://github.com/Project-Silicium/Mu-Silicium.git
+          git fetch --depth 1 origin "$SHA"
+          git checkout FETCH_HEAD
+          git submodule update --init --recursive --depth 1
+          echo "--- Binaries/cepheus ---"
+          ls Binaries/cepheus | head -20 || echo "MISSING"
+
+      - name: Apply HackiOS port
+        run: |
+          cd Mu-Silicium
+          git apply --whitespace=nowarn ../uefi/mu-silicium.patch
+          cp -r ../uefi/files/. .
+          echo "--- cepheus platform files ---"
+          ls Platforms/Xiaomi/cepheusPkg
+
+      - name: Build UEFI
+        run: |
+          python3 -m venv venv
+          . venv/bin/activate
+          pip install --upgrade pip
+          pip install -r Mu-Silicium/pip-requirements.txt
+          cd Mu-Silicium
+          export CLANG_BIN=/usr/lib/llvm-14/bin
+          python3 build_uefi.py -d cepheus -r RELEASE
+
+      - name: Collect artifact
+        run: |
+          find Mu-Silicium/Build -name "*.fd" -o -name "*.img" | head -20
+          mkdir -p out
+          find Mu-Silicium/Build -name "SILICIUM_UEFI.fd" -exec cp {} out/ \;
+          ls -lh out/
+
+      - name: Upload UEFI
+        uses: actions/upload-artifact@v4
+        with:
+          name: cepheus-uefi
+          path: out/
+          if-no-files-found: error
