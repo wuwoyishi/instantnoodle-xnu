@@ -1,0 +1,100 @@
+name: build-cepheus-latest
+
+# 用 Mu-Silicium 最新 master（v4.2）编 cepheus 的 UEFI，不套 HackiOS 的旧 BASE commit。
+# 目的：判断「cepheus 在 Mu-Silicium 里 Display ✅」是否真的成立 —— 旧 commit 编出来的跑不起来。
+# 这个 workflow 只加 BootShim（Mu-Silicium 自带），不加 XNU loader，用于单独验证 UEFI 能否启动。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout port repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends --fix-missing \
+            git ca-certificates curl build-essential clang llvm lld lld-14 nasm uuid-dev \
+            python3 python3-pip python3-venv gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            device-tree-compiler
+          python3 --version
+
+      - name: Fetch Mu-Silicium master
+        run: |
+          git init Mu-Silicium
+          cd Mu-Silicium
+          git remote add origin https://github.com/Project-Silicium/Mu-Silicium.git
+          git fetch --depth 1 origin master
+          git checkout FETCH_HEAD
+          git log --oneline -1
+          git submodule update --init --recursive --depth 1
+          ls Binaries/cepheus | head -8
+          ls Platforms/Xiaomi/cepheusPkg
+          ls Resources/DTBs/cepheus.dtb
+
+      - name: Patch mu_nasm to use system nasm
+        working-directory: Mu-Silicium
+        run: |
+          D=Mu_Basecore/BaseTools/Bin/mu_nasm_extdep
+          mkdir -p "$D/Linux-x86-64"
+          echo 'version: 20016.1.1' > "$D/extdep_state.yaml"
+          ln -sf /usr/bin/nasm "$D/Linux-x86-64/nasm"
+          ln -sf /usr/bin/ndisasm "$D/Linux-x86-64/ndisasm"
+
+      - name: Install Python deps
+        working-directory: Mu-Silicium
+        run: |
+          python3 -m venv venv
+          . venv/bin/activate
+          python -m pip install --upgrade pip
+          pip install -r pip-requirements.txt
+
+      - name: Build cepheus UEFI (master)
+        working-directory: Mu-Silicium
+        run: |
+          . venv/bin/activate
+          python3 build_uefi.py -d cepheus -r RELEASE
+
+      - name: Pack boot.img with Mu-Silicium's own mkbootimg
+        run: |
+          mkdir -p out
+          FD=$(find Mu-Silicium/Build -name "SILICIUM_UEFI.fd" | head -1)
+          echo "FD=$FD  size=$(stat -c%s "$FD")"
+          # BootShim 需要先编译；mkxnuimg 会做 gzip + dtb 拼接
+          export UEFI_TARGET=cepheus
+          export UEFI_FD="$PWD/$FD"
+          export DTB="$PWD/Mu-Silicium/Resources/DTBs/cepheus.dtb"
+          export FD_BASE=0x9FC00000
+          export FD_SIZE=0x300000
+          export PAYLOAD_BASE=0xF0000000
+          python3 - <<'EOF'
+          p='mkxnuimg.py'
+          s=open(p).read()
+          old="'--header_version', '1', '--board', 'HACKiOS', '-o', args.output"
+          new=("'--header_version', '0', '--board', 'HACKiOS', '--base', '0', "
+               "'--pagesize', '0x1000', '-o', args.output")
+          assert old in s
+          open(p,'w').write(s.replace(old,new))
+          print("mkbootimg args patched")
+          EOF
+          python3 mkxnuimg.py -o out/cepheus-master.img --mode RELEASE
+          ls -lh out/
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: cepheus-master
+          path: out/
+          if-no-files-found: warn
