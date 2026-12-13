@@ -36,7 +36,7 @@ jobs:
           git init Mu-Silicium
           cd Mu-Silicium
           git remote add origin https://github.com/Project-Silicium/Mu-Silicium.git
-          git fetch --depth 1 origin master
+          git fetch --depth 1 origin HEAD
           git checkout FETCH_HEAD
           git log --oneline -1
           git submodule update --init --recursive --depth 1
